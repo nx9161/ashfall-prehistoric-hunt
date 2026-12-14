@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ASHFALL — Prehistoric Hunting & Survival</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#0b120a;font-family:system-ui,Arial,sans-serif;color:#fff}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;background:#243b1e}
+.ui{position:fixed;z-index:10}.panel{background:rgba(12,18,10,.92);border:2px solid #c9a86a;border-radius:14px;padding:18px;box-shadow:0 10px 40px #000}
+button{background:#e07a2e;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-weight:800;cursor:pointer;margin:4px}button:hover{background:#ff943f}button.sec{background:#3a4a2f}
+#title{inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#7a3b12,#160d06 70%)}
+#title .panel{text-align:center;max-width:640px;width:92%}
+h1{font-size:56px;letter-spacing:4px;margin:0;color:#ffb347;text-shadow:0 4px 0 #7a2400}h2{color:#ffd98a}
+#hud{left:12px;top:12px;pointer-events:none;min-width:260px}
+.bar{height:16px;background:#222;border:1px solid #fff3;border-radius:99px;overflow:hidden;margin:4px 0}.bar i{display:block;height:100%}
+#hp i{background:#e33}#stam i{background:#3d6}#obj{right:12px;top:12px;max-width:360px;background:rgba(0,0,0,.65);padding:10px 14px;border-radius:10px;border:1px solid #c9a86a}
+#mats{left:12px;bottom:12px;background:rgba(0,0,0,.65);padding:8px 12px;border-radius:10px;font-size:14px}
+#msg{left:50%;bottom:110px;transform:translateX(-50%);background:rgba(0,0,0,.75);padding:10px 16px;border-radius:99px;display:none;white-space:nowrap}
+#overlay{inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}#overlay .panel{max-width:720px;width:94%;max-height:88vh;overflow:auto}
+.kbd{background:#fff;color:#111;border-radius:5px;padding:1px 6px;font-weight:700}
+#touch{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:12px;z-index:20;pointer-events:none}
+#touch button{pointer-events:auto;width:58px;height:58px;border-radius:50%;opacity:.85}
+@media(orientation:landscape) and (max-width:900px){#touch{display:flex}h1{font-size:38px}}
+.highcontrast #game{filter:contrast(1.35) saturate(1.3)}
+.small{font-size:13px;opacity:.9;line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style></head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="ui" style="display:none"><div>❤️ Health</div><div class="bar" id="hp"><i></i></div><div>⚡ Stamina</div><div class="bar" id="stam"><i></i></div><div id="weaponTxt" class="small"></div></div>
+<div id="obj" class="ui" style="display:none"></div>
+<div id="mats" class="ui" style="display:none"></div>
+<div id="msg" class="ui"></div>
+<div id="title" class="ui"><div class="panel"><h1>ASHFALL</h1><p><b>Prehistoric Hunting &amp; Survival</b></p><p class="small">Stalk colossal beasts through a lush volcanic island. Read every twitch and roar, dodge at the last instant, carve what you win, craft stronger gear, and repair the signal tower on the caldera.</p><p class="small"><span class="kbd">WASD</span> Move &nbsp;<span class="kbd">Mouse</span> Camera/Face &nbsp;<span class="kbd">Click</span> Spear &nbsp;<span class="kbd">Hold Click</span> Charged Heavy<br><span class="kbd">Space</span> Dodge &nbsp;<span class="kbd">C</span> Track Vision &nbsp;<span class="kbd">R</span> Throw Stone &nbsp;<span class="kbd">T</span> Trap &nbsp;<span class="kbd">F</span> Interact/Carve &nbsp;<span class="kbd">Q</span> Heal &nbsp;<span class="kbd">M</span> Map &nbsp;<span class="kbd">Esc</span> Pause</p><button id="startBtn">▶ START HUNT</button><button class="sec" id="howBtn">How to Play</button><div id="how" class="small" style="display:none;text-align:left">1) Hold C: follow glowing footprints, blood and droppings to a beast.<br>2) Watch tells: pawing ground = charge soon, head shake = bite, roar = enrage. Dodge through the charge — it will miss and stagger (PUNISH window, double damage).<br>3) Kill, press F to carve, return to the campfire (orange glow, centre-south) and press F to craft.<br>4) Craft Vine Rope to enter the Caldera. Get 3 Tower Parts from Razorjaw, Steamhorn and Magma Tyrant, repair the tower, then climb it.</div></div></div>
+<div id="overlay" class="ui"><div class="panel" id="overlayContent"></div></div>
+<div id="touch"><div><button data-k="left">◀</button><button data-k="up">▲</button><button data-k="down">▼</button><button data-k="right">▶</button></div><div><button data-k="dodge">DODGE</button><button data-k="atk">ATK</button><button data-k="inter">USE</button></div></div>
+
+<script>
+"use strict";
+const cvs=document.getElementById('game'),ctx=cvs.getContext('2d');
+let W=0,H=0;function resize(){W=cvs.width=innerWidth;H=cvs.height=innerHeight}addEventListener('resize',resize);resize();
+// ---------- Audio (all original synth) ----------
+let AC=null,vol=0.7;function ac(){if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();return AC}
+function tone(f,d,type,g,slide){try{const a=ac(),o=a.createOscillator(),gn=a.createGain();o.type=type||'sine';o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+d);gn.gain.value=(g||0.15)*vol;gn.gain.exponentialRampToValueAtTime(0.001,a.currentTime+d);o.connect(gn);gn.connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(e){}}
+function sHit(){tone(180,0.12,'square',0.2,60)} function sRoar(){tone(90,0.7,'sawtooth',0.3,45);tone(65,0.9,'square',0.2,40)} function sCraft(){tone(520,0.15,'triangle',0.2);setTimeout(()=>tone(780,0.2,'triangle',0.2),120)} function sGood(){tone(660,0.2,'sine',0.2);setTimeout(()=>tone(990,0.3,'sine',0.2),150)}
+let musicTimer=null;function music(){if(musicTimer)return;musicTimer=setInterval(()=>{if(state==='play')tone([196,220,262,294][Math.floor(Math.random()*4)],1.2,'triangle',0.04)},1800)}
+// ---------- State ----------
+let state='title',shake=0,shakeOn=true,high=false,time=0,last=0;
+const WORLD={w:4000,h:3000};
+const P={x:2000,y:2350,hp:100,maxhp:100,stam:100,face:-Math.PI/2,speed:3.2,iframe:0,charge:0,heals:2,maxHeals:2,spear:1,armor:0,rope:false,stones:8,traps:2,dead:false};
+const inv={hide:0,bone:0,fang:0,obsidian:0,herb:2,fiber:0,parts:0};
+let cam={x:P.x,y:P.y},mouse={x:0,y:0,down:false,downT:0},keys={},parts=[],projectiles=[],traps=[],floats=[];
+let objective=0,kills={},carved={},showMap=false;
+const OBJS=["Tutorial: Track (hold C) and hunt the Mossback Grazer in the Jungle","Hunt Razorjaw on the Black-Sand Coast (west)","Craft at the campfire — upgrade spear & make Vine Rope","Hunt Steamhorn at the Steaming Springs (east)","Enter Lava Fields, slay the Magma Tyrant (north)","Collect 3 Tower Parts: Razorjaw + Steamhorn + Tyrant ("+"parts)","Repair the Signal Tower on the Caldera (north, press F)","Climb the Signal Tower!"];
+function objText(){let t=OBJS[Math.min(objective,OBJS.length-1)];if(objective===5)t="Collect 3 Tower Parts — you have "+inv.parts+" / 3 (Razorjaw, Steamhorn, Tyrant)";return "🎯 "+t}
+// Regions: x,y,w,h,name,color
+const REGIONS=[
+ {name:"Jungle Ravines",x:1100,y:1700,w:1800,h:1300,c:"#2e5d23"},
+ {name:"Black-Sand Coast",x:0,y:1200,w:1100,h:1300,c:"#4a4230"},
+ {name:"Steaming Springs",x:2900,y:1200,w:1100,h:1300,c:"#2b5f5a"},
+ {name:"Lava Fields",x:1100,y:450,w:1800,h:1250,c:"#4a2318"},
+ {name:"Caldera — Signal Tower",x:1400,y:0,w:1200,h:450,c:"#5a3a22"}];
+function regionAt(x,y){for(const r of REGIONS)if(x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h)return r;return REGIONS[0]}
+const camp={x:2000,y:2250},tower={x:2000,y:260};
+// Beasts
+function mkBeast(id,name,x,y,hp,dmg,size,color,part){return{id,name,x,y,homeX:x,homeY:y,hp,maxhp:hp,dmg,size,color,state:'idle',t:0,face:0,chargeX:0,chargeY:0,dead:false,carved:false,fled:false,part:!!part}}
+let beasts=[
+ mkBeast('moss',"Mossback Grazer",1750,1950,120,10,52,"#6a8f3f",false),
+ mkBeast('razor',"Razorjaw",520,1750,190,16,62,"#3f7f8f",true),
+ mkBeast('steam',"Steamhorn",3450,1750,240,18,68,"#8f8a6a",true),
+ mkBeast('tyrant',"Magma Tyrant",2000,950,380,26,88,"#a83a1e",true),
+ mkBeast('wolf1',"Ember Wolf",3050,2050,60,9,30,"#7a3a2a",false),
+ mkBeast('wolf2',"Ember Wolf",3250,2150,60,9,30,"#7a3a2a",false),
+ mkBeast('wolf3',"Ember Wolf",700,1450,60,9,30,"#7a3a2a",false)];
+// Tracks per beast
+let tracks=[];beasts.forEach(b=>{for(let i=0;i<10;i++){const a=i/10*Math.PI*1.4+ (b.homeX%3);tracks.push({x:b.homeX+Math.cos(a)*(120+i*28),y:b.homeY+Math.sin(a)*(90+i*22),beast:b.id,kind:i%3})}});
+// Grass / brush
+let brush=[];for(let i=0;i<260;i++)brush.push({x:Math.random()*WORLD.w,y:1700+Math.random()*1200,cut:false,ph:Math.random()*6});
+// Lava pools & springs hazards
+const hazards=[{x:1700,y:900,r:120,t:'lava'},{x:2300,y:1100,r:100,t:'lava'},{x:2000,y:650,r:90,t:'lava'},{x:3300,y:1700,r:110,t:'steam'},{x:3600,y:2000,r:90,t:'steam'}];
+function msg(t,ms){const e=document.getElementById('msg');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',ms||2600)}
+function float(x,y,t,c){floats.push({x,y,t,c:c||'#fff',life:1})}
+function burst(x,y,c,n){for(let i=0;i<(n||12);i++)parts.push({x,y,vx:(Math.random()-0.5)*5,vy:(Math.random()-0.5)*5,life:1,c})}
+// ---------- Input ----------
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' ')e.preventDefault();
+ if(state==='play'){if(e.key==='Escape')pauseGame();else if(e.key.toLowerCase()==='m')showMap=!showMap;else if(e.key.toLowerCase()==='q')heal();else if(e.key.toLowerCase()==='f')interact();else if(e.key.toLowerCase()==='r')throwStone();else if(e.key.toLowerCase()==='t')placeTrap();else if(e.key===' ')dodge();}
+ else if(state==='pause'&&e.key==='Escape')resume();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+cvs.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+cvs.addEventListener('mousedown',e=>{if(state!=='play')return;if(e.button===2){throwStone();return}mouse.down=true;mouse.downT=time});
+cvs.addEventListener('mouseup',e=>{if(!mouse.down)return;mouse.down=false;if(state!=='play')return;const held=time-mouse.downT;attack(held>0.35)});
+cvs.addEventListener('contextmenu',e=>e.preventDefault());
+document.querySelectorAll('#touch button').forEach(b=>{const k=b.dataset.k;b.addEventListener('touchstart',e=>{e.preventDefault();if(k==='atk')attack(false);else if(k==='dodge')dodge();else if(k==='inter')interact();else keys[k]=true},{passive:false});b.addEventListener('touchend',()=>keys[k]=false)});
+// Touch joystick via keys mapping for movement buttons uses words; translate in move logic
+function heal(){if(P.heals>0&&P.hp<P.maxhp){P.heals--;P.hp=Math.min(P.maxhp,P.hp+45);sGood();msg('🍖 Ate healing food +45 HP')}else msg('No healing food — craft more at campfire (Herb+Fiber)')}
+function dodge(){if(P.stam<20||P.iframe>0)return;P.stam-=20;P.iframe=0.45;P.dvx=Math.cos(P.face)*7;P.dvy=Math.sin(P.face)*7;tone(300,0.1,'sine',0.1,500)}
+P.dvx=0;P.dvy=0;
+function throwStone(){if(P.stones<=0){msg('No stones — pick them up in the world (walk over grey stones)');return}P.stones--;projectiles.push({x:P.x,y:P.y,vx:Math.cos(P.face)*11,vy:Math.sin(P.face)*11,life:60});tone(600,0.08,'sine',0.08,200)}
+function placeTrap(){if(P.traps<=0){msg('No traps — craft at campfire');return}P.traps--;traps.push({x:P.x,y:P.y,armed:true});msg('🪤 Trap set')}
+function attack(heavy){const cost=heavy?30:12;if(P.stam<cost){msg('Out of stamina!');return}P.stam-=cost;const dmgBase=P.spear===3?34:P.spear===2?24:15;const dmg=heavy?dmgBase*1.9:dmgBase;P.swing=0.25;P.swingDmg=dmg;P.swingHeavy=heavy;sHit();
+ for(const b of beasts){if(b.dead)continue;const d=Math.hypot(b.x-P.x,b.y-P.y);if(d<110+b.size){const ang=Math.atan2(b.y-P.y,b.x-P.x);let diff=Math.abs(((ang-P.face+Math.PI*3)%(Math.PI*2))-Math.PI);if(diff<1.2){let mult=1,note='';if(b.state==='vulnerable'){mult=2;note=' WEAK POINT!'}hitBeast(b,dmg*mult,note)}}}}
+function hitBeast(b,dmg,note){b.hp-=dmg;b.flash=0.2;burst(b.x,b.y,'#c22',10);float(b.x,b.y-60,'-'+Math.round(dmg)+note,'#ffdf6a');shake=Math.min(10,shake+(note?7:3));if(b.hp<=0)killBeast(b);else if(b.state==='idle')b.state='tell'}
+function killBeast(b){b.dead=true;kills[b.id]=true;sRoar();burst(b.x,b.y,'#fa0',30);shake=12;msg('🏆 '+b.name+' slain! Press F by the body to carve.');if(b.id==='moss'&&objective===0)objective=1;if(b.id==='razor'&&objective===1)objective=2;if(b.id==='steam'&&objective<=3)objective=4;if(b.id==='tyrant')objective=Math.max(objective,5);showResults(b)}
+function showResults(b){const o=document.getElementById('overlay'),c=document.getElementById('overlayContent');state='results';o.style.display='flex';c.innerHTML='<h2>Hunt Complete — '+b.name+'</h2><p class="small">Carve the body in the world (F) to claim materials. Patience paid: tells read, charges punished.</p><button onclick="closeOverlay()">Continue Hunting</button>'}
+window.closeOverlay=function(){document.getElementById('overlay').style.display='none';if(state==='results'||state==='pause')state='play'};
+function pauseGame(){state='pause';const o=document.getElementById('overlay'),c=document.getElementById('overlayContent');o.style.display='flex';c.innerHTML='<h2>Paused</h2><div class="grid"><button onclick="resume()">Resume</button><button class="sec" onclick="showSettings()">Settings & Accessibility</button><button class="sec" onclick="showMapPanel()">Map</button><button class="sec" onclick="location.reload()">Restart</button></div><p class="small">Controls are forgiving: dodge has i-frames, tells are colour + icon coded. Gamepad: left stick move, right stick face, RT attack, B dodge, X interact, Y heal.</p><div id="sub"></div>'}
+window.resume=function(){closeOverlay()};window.showSettings=function(){document.getElementById('sub').innerHTML='<p class="small">Volume <input type="range" min="0" max="100" value="'+(vol*100)+'" oninput="setVol(this.value)"><br><label><input type="checkbox" '+(shakeOn?'checked':'')+' onchange="shakeOn=this.checked"> Screen shake</label><br><label><input type="checkbox" '+(high?'checked':'')+' onchange="setHC(this.checked)"> High contrast</label></p>'};window.setVol=function(v){vol=v/100};window.setHC=function(v){high=v;document.body.classList.toggle('highcontrast',v)};
+window.showMapPanel=function(){document.getElementById('sub').innerHTML='<p class="small">🗺️ Jungle (south-centre, campfire) • Coast (west) • Springs (east) • Lava Fields (north-centre) • Caldera Tower (far north). Craft Vine Rope to pass the caldera gate.</p>'};
+function interact(){
+ // Tower
+ if(Math.hypot(P.x-tower.x,P.y-tower.y)<130){if(objective===6&&inv.parts>=3){objective=7;msg('🔧 Tower repaired! Now climb it — press F again');sCraft()}else if(objective>=7){victory()}else msg('Signal Tower: needs 3 Tower Parts (you have '+inv.parts+') — from Razorjaw, Steamhorn, Magma Tyrant');return}
+ // Campfire craft
+ if(Math.hypot(P.x-camp.x,P.y-camp.y)<130){craftPanel();return}
+ // Carve
+ for(const b of beasts){if(b.dead&&!b.carved&&Math.hypot(b.x-P.x,b.y-P.y)<130){b.carved=true;carved[b.id]=true;let gain={};if(b.id==='moss')gain={hide:2,bone:2,herb:1};else if(b.id==='razor')gain={hide:2,fang:2,bone:1};else if(b.id==='steam')gain={hide:2,bone:2,fang:1};else if(b.id==='tyrant')gain={obsidian:3,bone:2,fang:2,hide:1};else gain={hide:1,fang:1};for(const k in gain)inv[k]+=gain[k];if(b.part){inv.parts++;float(P.x,P.y-70,'+1 TOWER PART','#7df9ff')}sCraft();msg('🔪 Carved: '+Object.entries(gain).map(([k,v])=>v+' '+k).join(', '));burst(b.x,b.y,'#ddd',14);checkObj();return}}
+ msg('Nothing here — try the campfire, a fallen beast, or the tower')}
+function checkObj(){if(inv.parts>=3&&objective<6&&kills.tyrant)objective=6;if(inv.parts>=3&&objective===5)objective=6}
+function craftPanel(){state='craft';const o=document.getElementById('overlay'),c=document.getElementById('overlayContent');o.style.display='flex';
+ const item=(name,cost,can,fn,desc)=>'<p><b>'+name+'</b> — '+cost+'<br><span class="small">'+desc+'</span> '+(can?'<button onclick="'+fn+'">Craft</button>':'<span class="small">(need more / owned)</span>')+'</p>';
+ c.innerHTML='<h2>🔥 Campfire Workbench</h2><p class="small">Materials: Hide '+inv.hide+' • Bone '+inv.bone+' • Fang '+inv.fang+' • Obsidian '+inv.obsidian+' • Herb '+inv.herb+' • Fiber '+inv.fiber+' • Tower Parts '+inv.parts+'/3<br>Spear Lv'+P.spear+' • Armor Lv'+P.armor+' • Heals '+P.heals+'/'+P.maxHeals+' • Rope: '+(P.rope?'Yes':'No')+'</p>'
+ +item('Spear II','2 Bone + 1 Hide',P.spear<2&&inv.bone>=2&&inv.hide>=1,"doCraft('spear2')",'More damage vs Razorjaw+')
+ +item('Spear III (Obsidian)','2 Obsidian + 2 Bone',P.spear<3&&inv.obsidian>=2&&inv.bone>=2,"doCraft('spear3')",'Best damage — but obsidian comes from the Tyrant area / lava rocks')
+ +item('Hide Armor','3 Hide + 1 Bone',P.armor<1&&inv.hide>=3&&inv.bone>=1,"doCraft('armor')",'Take 35% less damage')
+ +item('Big Pouch','2 Hide + 2 Fiber',P.maxHeals<4&&inv.hide>=2&&inv.fiber>=2,"doCraft('pouch')",'+2 max healing food')
+ +item('Healing Food','2 Herb + 1 Fiber',inv.herb>=2&&inv.fiber>=1,"doCraft('food')",'+1 heal (Q)')
+ +item('Vine Rope','3 Fiber + 1 Hide',!P.rope&&inv.fiber>=3&&inv.hide>=1,"doCraft('rope')",'OPENS the Caldera gate route to the tower')
+ +item('Trap +2','1 Bone + 1 Fiber',inv.bone>=1&&inv.fiber>=1,"doCraft('trap')",'Traps stagger beasts')
+ +'<button onclick="closeOverlay()">Leave Campfire</button><p class="small">Tip: cut brush (walk into it + attack) for Fiber/Herb. Pick up grey stones for throws.</p>'}
+window.doCraft=function(id){if(id==='spear2'){inv.bone-=2;inv.hide-=1;P.spear=2}if(id==='spear3'){inv.obsidian-=2;inv.bone-=2;P.spear=3}if(id==='armor'){inv.hide-=3;inv.bone-=1;P.armor=1}if(id==='pouch'){inv.hide-=2;inv.fiber-=2;P.maxHeals+=2;P.heals+=2}if(id==='food'){inv.herb-=2;inv.fiber-=1;P.heals=Math.min(P.maxHeals,P.heals+1)}if(id==='rope'){inv.fiber-=3;inv.hide-=1;P.rope=true;msg('🧗 Vine Rope crafted — Caldera gate open!')}if(id==='trap'){inv.bone-=1;inv.fiber-=1;P.traps+=2}sCraft();sGood();craftPanel()};
+function victory(){state='win';const o=document.getElementById('overlay'),c=document.getElementById('overlayContent');o.style.display='flex';c.innerHTML='<h2>📡 SIGNAL SENT — YOU WIN!</h2><p>You climbed the repaired tower and lit the beacon over Ashfall Island.</p><p class="small">Hunts completed: '+Object.keys(kills).length+' • Spear Lv'+P.spear+' • Optional: legendary free hunts remain — explore caves, springs and lava for extra obsidian.</p><button onclick="closeOverlay()">Free Hunt (continue)</button><button class="sec" onclick="location.reload()">Play Again</button>';sGood()}
+// Stones pickups
+let stones=[];for(let i=0;i<30;i++)stones.push({x:Math.random()*WORLD.w,y:Math.random()*WORLD.h,y:0,taken:false});
+// ---------- Gamepad ----------
+function padAxes(){const gp=navigator.getGamepads&&navigator.getGamepads()[0];if(!gp)return null;return gp}
+// ---------- Update ----------
+function update(dt){time+=dt;if(P.iframe>0)P.iframe-=dt;if(P.swing>0)P.swing-=dt;
+ // movement
+ let mx=0,my=0;if(keys['w']||keys['up']||keys['arrowup'])my-=1;if(keys['s']||keys['down']||keys['arrowdown'])my+=1;if(keys['a']||keys['left']||keys['arrowleft'])mx-=1;if(keys['d']||keys['right']||keys['arrowright'])mx+=1;
+ const gp=padAxes();if(gp){if(Math.abs(gp.axes[0])>0.2)mx+=gp.axes[0];if(Math.abs(gp.axes[1])>0.2)my+=gp.axes[1];if(Math.abs(gp.axes[2])>0.2||Math.abs(gp.axes[3])>0.2)P.face=Math.atan2(gp.axes[3],gp.axes[2]);if(gp.buttons[7]&&gp.buttons[7].pressed&&!gp._a){gp._a=true;attack(false)}if(gp.buttons[7]&&!gp.buttons[7].pressed)gp._a=false;if(gp.buttons[1]&&gp.buttons[1].pressed&&!gp._d){gp._d=true;dodge()}if(gp.buttons[1]&&!gp.buttons[1].pressed)gp._d=false;if(gp.buttons[2]&&gp.buttons[2].pressed&&!gp._i){gp._i=true;interact()}if(gp.buttons[2]&&!gp.buttons[2].pressed)gp._i=false;if(gp.buttons[3]&&gp.buttons[3].pressed&&!gp._h){gp._h=true;heal()}if(gp.buttons[3]&&!gp.buttons[3].pressed)gp._h=false}
+ const track=keys['c'];const sprint=keys['shift']&&P.stam>5;let sp=P.speed*(track?1.6:1)*(sprint?1.7:1);if(sprint&&(mx||my))P.stam=Math.max(0,P.stam-18*dt);else P.stam=Math.min(100,P.stam+14*dt);
+ const len=Math.hypot(mx,my)||1;if(mx||my){P.x+=(mx/len)*sp+P.dvx;P.y+=(my/len)*sp+P.dvy;if(!gp||Math.abs(gp.axes[2])<0.2)P.face=Math.atan2(my,mx)}else{P.x+=P.dvx;P.y+=P.dvy}
+ P.dvx*=0.8;P.dvy*=0.8;P.x=Math.max(20,Math.min(WORLD.w-20,P.x));P.y=Math.max(20,Math.min(WORLD.h-20,P.y));
+ // Caldera gate: y<470 and x between 1300-2700 blocked without rope (except tower area entry via rope)
+ if(P.y<470&&!P.rope){P.y=470;if(Math.random()<0.02)msg('⛔ Caldera gate: need Vine Rope (craft at campfire: 3 Fiber + 1 Hide)')}
+ // mouse face
+ if(mouse.x||mouse.y){const dx=mouse.x-W/2,dy=mouse.y-H/2;if(Math.hypot(dx,dy)>30&&!keys['w']&&true){/* keep movement facing priority; mouse aims when standing */ if(!(mx||my))P.face=Math.atan2(dy,dx)}}
+ // hazards
+ for(const hz of hazards){if(Math.hypot(P.x-hz.x,P.y-hz.y)<hz.r*0.7&&P.iframe<=0){hurtPlayer(hz.t==='lava'?18*dt:8*dt)}}
+ // brush
+ for(const br of brush){if(!br.cut&&Math.hypot(br.x-P.x,br.y-P.y)<28&&P.swing>0){br.cut=true;inv.fiber++;if(Math.random()<0.5)inv.herb++;burst(br.x,br.y,'#7f7',8);float(br.x,br.y-20,'+Fiber','#afa')}}
+ // stones
+ for(const s of stones)if(!s.taken&&Math.hypot(s.x-P.x,s.y-P.y)<26){s.taken=true;P.stones++;float(s.x,s.y-16,'+Stone','#ddd')}
+ // projectiles
+ projectiles=projectiles.filter(pr=>{pr.x+=pr.vx;pr.y+=pr.vy;pr.life--;for(const b of beasts)if(!b.dead&&Math.hypot(b.x-pr.x,b.y-pr.y)<b.size){hitBeast(b,8,'');return false}return pr.life>0});
+ // traps
+ for(const tr of traps)if(tr.armed)for(const b of beasts)if(!b.dead&&Math.hypot(b.x-tr.x,b.y-tr.y)<50){tr.armed=false;b.state='vulnerable';b.t=2.5;hitBeast(b,20,' TRAPPED!');msg('Trap sprung on '+b.name+' — punish it!')}
+ // beasts AI
+ for(const b of beasts){if(b.dead)continue;if(b.flash>0)b.flash-=dt;const d=Math.hypot(P.x-b.x,P.y-b.y);b.t-=dt;
+  if(b.state==='idle'){b.x+=Math.cos(time*0.5+b.homeX)*0.3;b.y+=Math.sin(time*0.4+b.homeY)*0.3;if(d<340){b.state='tell';b.t=0.9;sRoar();float(b.x,b.y-b.size-20,'! TELL: watch it…','#ff9')}}
+  else if(b.state==='tell'){ // paw ground / head shake visual via shake offset
+   if(b.t<=0){b.state='charge';b.t=0.55;const a=Math.atan2(P.y-b.y,P.x-b.x);b.chargeX=Math.cos(a);b.chargeY=Math.sin(a);b.face=a}}
+  else if(b.state==='charge'){b.x+=b.chargeX*9;b.y+=b.chargeY*9;if(d< b.size+26&&P.iframe<=0)hurtPlayer(b.dmg);if(b.t<=0){if(d>90){b.state='vulnerable';b.t=1.8;float(b.x,b.y-b.size-20,'STAGGERED — PUNISH!','#7df')}else{b.state='tell';b.t=b.hp<b.maxhp*0.3?0.45:0.9}}}
+  else if(b.state==='vulnerable'){if(b.t<=0)b.state='tell',b.t=0.7}
+  // flee once at 50%
+  if(!b.fled&&b.hp<b.maxhp*0.5&&b.id!=='tyrant'&&Math.random()<0.002){b.fled=true;b.x=b.homeX+220;b.y=b.homeY-120;float(b.x,b.y-50,'It flees! Follow the blood trail','#f99');tracks.push({x:b.x,y:b.y,beast:b.id,kind:2})}
+  // enrage
+  if(b.hp<b.maxhp*0.3)b.enraged=true;
+ }
+ // particles/floats
+ parts=parts.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.life-=dt*1.4;return p.life>0});floats=floats.filter(f=>{f.y-=30*dt;f.life-=dt*0.8;return f.life>0});
+ cam.x+=(P.x-cam.x)*0.12;cam.y+=(P.y-cam.y)*0.12;if(shake>0)shake=Math.max(0,shake-40*dt);
+ // HUD
+ document.querySelector('#hp i').style.width=(P.hp/P.maxhp*100)+'%';document.querySelector('#stam i').style.width=P.stam+'%';
+ document.getElementById('weaponTxt').textContent='Spear Lv'+P.spear+' • Stones '+P.stones+' • Traps '+P.traps+' • Heals '+P.heals+' (Q)';
+ document.getElementById('obj').textContent=objText()+' | '+regionAt(P.x,P.y).name+(keys['c']?' | 👁 TRACK VISION':'');
+ document.getElementById('mats').textContent='Hide '+inv.hide+' Bone '+inv.bone+' Fang '+inv.fang+' Obsidian '+inv.obsidian+' Herb '+inv.herb+' Fiber '+inv.fiber+' Parts '+inv.parts+'/3';
+}
+function hurtPlayer(d){if(P.iframe>0)return;const real=P.armor?d*0.65:d;P.hp-=real;P.iframe=0.35;shake=8;sHit();burst(P.x,P.y,'#f66',8);if(P.hp<=0){P.hp=P.maxhp;P.x=camp.x;P.y=camp.y+60;cam.x=P.x;cam.y=P.y;msg('💀 You fall… and wake at the campfire. No materials lost. Checkpoint saved.',3500)}}
+// ---------- Draw ----------
+function draw(){ctx.clearRect(0,0,W,H);const sx=(Math.random()-0.5)*(shakeOn?shake:0),sy=(Math.random()-0.5)*(shakeOn?shake:0);ctx.save();ctx.translate(W/2-cam.x+sx,H/2-cam.y+sy);
+ for(const r of REGIONS){ctx.fillStyle=r.c;ctx.fillRect(r.x,r.y,r.w,r.h);ctx.fillStyle='rgba(255,255,255,.75)';ctx.font='bold 28px Arial';ctx.fillText(r.name,r.x+24,r.y+40)}
+ ctx.fillStyle='#111';ctx.fillRect(0,1200,1100,18); // coast water edge hint
+ // hazards
+ for(const hz of hazards){ctx.beginPath();ctx.arc(hz.x,hz.y,hz.r,0,7);ctx.fillStyle=hz.t==='lava'?'#ff5a00':'#bfefff';ctx.globalAlpha=0.75+Math.sin(time*3)*0.15;ctx.fill();ctx.globalAlpha=1;ctx.fillStyle='#fff';ctx.font='14px Arial';ctx.fillText(hz.t==='lava'?'🔥 LAVA':'♨️ STEAM',hz.x-30,hz.y)}
+ // gate
+ ctx.fillStyle='#6b4a2a';ctx.fillRect(1300,455,1400,22);ctx.fillStyle='#fff';ctx.fillText(P.rope?'Gate open (rope)':'🔒 CALDERA GATE — needs Vine Rope',1850,450);
+ // tracks in track vision
+ if(keys['c']){for(const t of tracks){ctx.beginPath();ctx.arc(t.x,t.y,t.kind===2?10:7,0,7);ctx.fillStyle=t.kind===0?'#ffe27a':t.kind===1?'#a9743f':'#ff3b30';ctx.fill();ctx.fillStyle='#000';ctx.font='10px Arial';ctx.fillText(t.kind===0?'foot':t.kind===1?'drop':'blood',t.x-12,t.y-12)}}
+ // stones, brush
+ for(const s of stones)if(!s.taken){ctx.fillStyle='#bbb';ctx.beginPath();ctx.arc(s.x,s.y,7,0,7);ctx.fill()}
+ for(const br of brush)if(!br.cut){ctx.strokeStyle='#4caf50';ctx.lineWidth=3;const sway=Math.sin(time*2+br.ph)*5;ctx.beginPath();ctx.moveTo(br.x,br.y);ctx.lineTo(br.x+sway,br.y-18);ctx.stroke()}
+ // traps
+ for(const tr of traps)if(tr.armed){ctx.fillStyle='#ddd';ctx.fillRect(tr.x-14,tr.y-6,28,12)}
+ // campfire
+ ctx.fillStyle='#ff8c1a';ctx.beginPath();ctx.arc(camp.x,camp.y,26+Math.sin(time*6)*4,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 16px Arial';ctx.fillText('🔥 CAMPFIRE — Craft (F)',camp.x-90,camp.y-40);
+ // tower
+ ctx.fillStyle='#888';ctx.fillRect(tower.x-22,tower.y-110,44,150);ctx.fillStyle=objective>=7?'#0f0':'#f33';ctx.beginPath();ctx.arc(tower.x,tower.y-125,12,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillText('SIGNAL TOWER (F)',tower.x-70,tower.y-145);
+ // beasts
+ for(const b of beasts){if(b.dead){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(0.4);ctx.fillStyle='#555';ctx.fillRect(-b.size,-b.size/3,b.size*2,b.size/1.5);ctx.restore();ctx.fillStyle='#fff';ctx.fillText(b.carved?'Carved':'💀 Carve (F)',b.x-30,b.y-30);continue}
+  ctx.save();ctx.translate(b.x+(b.state==='tell'?Math.sin(time*30)*3:0),b.y);if(b.flash>0){ctx.shadowColor='#fff';ctx.shadowBlur=20}
+  ctx.fillStyle=b.enraged?'#ff2222':b.color;ctx.beginPath();ctx.ellipse(0,0,b.size,b.size*0.68,0,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(b.size*0.55,-b.size*0.2, b.size*0.28,0,7);ctx.fill(); // head = weak point visual
+  ctx.fillStyle='#000';ctx.beginPath();ctx.arc(b.size*0.62,-b.size*0.25,4,0,7);ctx.fill();
+  if(b.state==='tell'){ctx.fillStyle='#ff0';ctx.font='bold 30px Arial';ctx.fillText('!',-5,-b.size-18)}
+  if(b.state==='vulnerable'){ctx.fillStyle='#7df9ff';ctx.font='bold 16px Arial';ctx.fillText('★ VULNERABLE',-50,-b.size-16)}
+  ctx.restore();
+  // hp bar
+  ctx.fillStyle='#000';ctx.fillRect(b.x-50,b.y-b.size-28,100,8);ctx.fillStyle=b.enraged?'#f00':'#0f0';ctx.fillRect(b.x-50,b.y-b.size-28,100*Math.max(0,b.hp/b.maxhp),8);ctx.fillStyle='#fff';ctx.font='13px Arial';ctx.fillText(b.name+(b.enraged?' — ENRAGED!':''),b.x-50,b.y-b.size-34)}
+ // projectiles
+ ctx.fillStyle='#ccc';for(const pr of projectiles){ctx.beginPath();ctx.arc(pr.x,pr.y,6,0,7);ctx.fill()}
+ // player (third-person hero, drawn large centre)
+ ctx.save();ctx.translate(P.x,P.y);ctx.rotate(P.face);if(P.iframe>0&&Math.floor(time*20)%2===0)ctx.globalAlpha=0.4;
+ ctx.fillStyle='#2a6db0';ctx.fillRect(-12,-14,28,28);ctx.fillStyle='#f2c89b';ctx.beginPath();ctx.arc(8,0,11,0,7);ctx.fill();
+ ctx.strokeStyle='#ddd';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(P.swing>0?52:34,0);ctx.stroke();ctx.restore();
+ ctx.fillStyle='#fff';ctx.font='bold 14px Arial';ctx.fillText('YOU',P.x-14,P.y-30);
+ // particles
+ for(const p of parts){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,5,5)}ctx.globalAlpha=1;
+ for(const f of floats){ctx.globalAlpha=Math.max(0,f.life);ctx.fillStyle=f.c;ctx.font='bold 18px Arial';ctx.fillText(f.t,f.x,f.y)}ctx.globalAlpha=1;
+ ctx.restore();
+ // ash drift
+ ctx.fillStyle='rgba(255,255,255,.35)';for(let i=0;i<30;i++){ctx.fillRect((i*97+time*30)%W,(i*61+time*12)%H,3,3)}
+ // map overlay
+ if(showMap){ctx.fillStyle='rgba(0,0,0,.85)';ctx.fillRect(W/2-260,60,520,380);ctx.strokeStyle='#c9a86a';ctx.strokeRect(W/2-260,60,520,380);const mx0=W/2-240,my0=90,sc=480/WORLD.w;for(const r of REGIONS){ctx.fillStyle=r.c;ctx.fillRect(mx0+r.x*sc,my0+r.y*sc*0.7,r.w*sc,r.h*sc*0.7)}ctx.fillStyle='#fff';ctx.fillRect(mx0+P.x*sc-4,my0+P.y*sc*0.7-4,8,8);ctx.font='16px Arial';ctx.fillText('MAP — You are the white dot. Tower far north, Camp centre-south. M to close',W/2-240,80)}
+ if(state==='play')requestAnimationFrame(loop);}
+// ---------- Loop ----------
+function loop(ts){const dt=Math.min(0.05,(ts-last)/1000||0.016);last=ts;if(state==='play'){update(dt);draw()}else if(state==='title'){/* wait */}else{requestAnimationFrame(loop)}}
+document.getElementById('startBtn').onclick=()=>{ac();music();document.getElementById('title').style.display='none';['hud','obj','mats'].forEach(id=>document.getElementById(id).style.display='block');state='play';msg('Tutorial: Hold C for Track Vision — follow the glowing tracks north-west in the Jungle',4000);requestAnimationFrame(loop)};
+document.getElementById('howBtn').onclick=()=>{const e=document.getElementById('how');e.style.display=e.style.display==='none'?'block':'none'};
+// Allow starting gamepad check note
+setInterval(()=>{if(state==='play'&&navigator.getGamepads&&navigator.getGamepads()[0]){}},2000);
+</script></body></html>
